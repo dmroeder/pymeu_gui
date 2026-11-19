@@ -515,14 +515,23 @@ class Window(tk.Frame):
         ip_address = self.ip_list.get()
         upload_path = self.upload_path_var.get()
         overwrite = self.overwrite_upload_var.get()
+        self.cancel_event.clear()
+        try:
+            self.worker = threading.Thread(target=self.upload_all_worker, args=(ip_address, upload_path, overwrite))
+            self.worker.start()
+        except Exception as e:
+            messagebox.showerror("Error", "Something went wrong, {}".format(e))
+
+    def upload_all_worker(self, ip_address, upload_path, overwrite):
         try:
             meu = MEUtility(ip_address, ignore_terminal_valid=True)
             stuff = meu.upload_all(upload_path, progress=self.progress_callback, overwrite=overwrite)
-            messagebox.showinfo("Information", "Upload complete")
-        except Exception as e:
-            messagebox.showerror("Error", "Something went wrong, {}".format(e))
-        
-        self.progress_bar["value"] = 0
+            if not self.cancel_event.is_set():
+                messagebox.showinfo("Information", "Upload complete")
+        except InterruptedError:
+            self.log.info("GUI - Upload all aborted")
+        finally:
+            self.progress_bar["value"] = 0
 
     def browse_download_file(self):
         """ Open system file picker
