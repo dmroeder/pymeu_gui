@@ -65,6 +65,9 @@ class Window(tk.Frame):
         self.light_theme_var = tk.BooleanVar()
         self.discover_var = tk.BooleanVar()
 
+        self.worker = None
+        self.cancel_event = threading.Event()
+
         self.config = configparser.ConfigParser()
         if not os.path.exists('config.ini'):
             self._create_new_config()
@@ -152,12 +155,12 @@ class Window(tk.Frame):
                                                onvalue=True, offvalue=False,
                                                command=self.on_settings_change)
 
-        self.stop_thread = threading.Event()
         # progress bar
         self.frame4 = ttk.LabelFrame(self.main, text = "Transfer Progress")
         self.progress_bar = ttk.Progressbar(self.frame4,
                                             orient='horizontal',
                                             mode='determinate')
+        self.cancel_button = ttk.Button(self.frame4, text="Abort!", command=self.on_cancel)
 
         self.init_window()
         if self.discover_var.get():
@@ -247,9 +250,10 @@ class Window(tk.Frame):
 
         # progress bar
         self.frame4.pack(padx=5, pady=10, fill=tk.X)
-        self.frame4.grid_columnconfigure(0, weight=0)
-        self.frame4.grid_columnconfigure(1, weight=1)
-        self.progress_bar.pack(fill=tk.X, padx=5, pady=10)
+        self.frame4.grid_columnconfigure(0, weight=1)
+        self.frame4.grid_columnconfigure(1, weight=0)
+        self.progress_bar.grid(row=0, column=0, padx=5, pady=5, sticky=tk.W+tk.E)
+        self.cancel_button.grid(row=0, column=1, padx=5, pady=5, sticky=tk.E)
 
         mer_path = self.download_file_var.get()
         if mer_path.endswith(".mer") and os.path.isfile(mer_path):
@@ -303,7 +307,6 @@ class Window(tk.Frame):
             if pv_stuff:
                 for f in pv_stuff.device.files:
                     if f == running_file:
-                        # self.mer_list.insert('end', ">{}".format(f))
                         self.mer_list.insert('end', f, fg='medium sea green')
                     else:
                         self.mer_list.insert('end', f)
@@ -461,6 +464,8 @@ class Window(tk.Frame):
             self.upload_path_var.set(folder_path)
 
     def progress_callback(self, description: str, stuff: str, total_bytes: int, current_bytes: int):
+        if self.cancel_event.is_set():
+            raise InterruptedError("Upload aborted byuser")
         progress = 100* current_bytes / total_bytes
         self.progress_bar["value"] = progress
         root.update_idletasks()
@@ -481,15 +486,24 @@ class Window(tk.Frame):
                 ip_address = self.ip_list.get()
                 upload_path = self.upload_path_var.get() + "/" + item
                 overwrite = self.overwrite_upload_var.get()
-                meu = MEUtility(ip_address, ignore_terminal_valid=True)
-                stuff = meu.upload(upload_path, progress=self.progress_callback, overwrite=overwrite)
-                messagebox.showinfo("Information", "Uploading {} complete".format(item))
+                self.cancel_event.clear()
+                self.worker = threading.Thread(target=self.upload_worker, args=(ip_address, upload_path, overwrite))
+                self.worker.start()
             except Exception as e:
                 messagebox.showerror("Error", "Failed to upload {}".format(e))
         else:
             messagebox.showinfo("Information", "No MER was selected")
 
-        self.progress_bar["value"] = 0
+    def upload_worker(self, ip_address, upload_path, overwrite):
+        try:
+            meu = MEUtility(ip_address, ignore_terminal_valid=True)
+            stuff = meu.upload(upload_path, progress=self.progress_callback, overwrite=overwrite)
+            if not self.cancel_event.is_set():
+                messagebox.showinfo("Information", "Upload complete")
+        except InterruptedError:
+            self.log.info("GUI - Upload aborted by user")
+        finally:
+            self.progress_bar["value"] = 0
 
     def upload_all(self):
         """ Upload all applications from the terminal
@@ -627,6 +641,10 @@ class Window(tk.Frame):
             self.config.write(configfile)
 
         self.on_settings_change()
+
+    def on_cancel(self):
+        self.log.info("GUI - User cancelled operation")
+        self.cancel_event.set()
 
     def on_settings_change(self, even=None):
         """ Indicate that a setting has changed by adding an asterisk to the title
