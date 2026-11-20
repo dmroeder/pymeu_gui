@@ -465,6 +465,7 @@ class Window(tk.Frame):
 
     def progress_callback(self, description: str, stuff: str, total_bytes: int, current_bytes: int):
         if self.cancel_event.is_set():
+            self.log.info("GUI - Operation aborted by user")
             raise InterruptedError("Upload aborted byuser")
         progress = 100* current_bytes / total_bytes
         self.progress_bar["value"] = progress
@@ -575,33 +576,50 @@ class Window(tk.Frame):
             terminal_info = meu.get_terminal_info()
             terminal_version = terminal_info.device.me_identity.me_version
             terminal_version = int(terminal_version.split(".")[0])
+        except Exception as e:
+            self.log.info(f"GUI - Failed to download mer, {e}")
+            messagebox.showerror("Error", "Failed to download MER, {}".format(e))
+            return
 
-            self.log.info("GUI - file_version {}, terminal_version {}".format(file_version, terminal_version))
+        self.log.info("GUI - file_version {}, terminal_version {}".format(file_version, terminal_version))
 
-            protection_status = m.get_protection()
-            if protection_status[0] >= 1:
-                messagebox.showwarning("Warning", "Your mer file was set to never allow conversion.  Anyone who uploads this won't be allowed to restore it.")
+        protection_status = m.get_protection()
+        if protection_status[0] >= 1:
+            messagebox.showwarning("Warning", "Your mer file was set to never allow conversion.  Anyone who uploads this won't be allowed to restore it.")
 
-            if file_version > terminal_version:
-                messagebox.showwarning("Abort!", "Your MER file version ({}) is newer than the terminal firmware ({})".format(
-                    file_version, terminal_info.device.version_major))
-                return
+        if file_version > terminal_version:
+            messagebox.showwarning("Abort!", "Your MER file version ({}) is newer than the terminal firmware ({})".format(
+                file_version, terminal_info.device.version_major))
+            return
+
+        try:
+            self.cancel_event.clear()
+            self.worker = threading.Thread(target=self.download_worker, args=(meu, mer_path, overwrite, delete_logs, replace_comms, run_at_start))
+            self.worker.start()
+        except InterruptedError:
+            self.log.info("GUI - Download aborted")
+        finally:
+            self.config.set('general', 'last_download_dir', os.path.dirname(mer_path))
+            self.config.set('general', 'last_download_mer', os.path.basename(mer_path))
+            with open('config.ini', 'w') as configfile:
+                self.config.write(configfile)
+
+        self.progress_bar["value"] = 0
+
+    def download_worker(self, meu, mer_path, overwrite, delete_logs, replace_comms, run_at_start):
+        try:
             stuff = meu.download(mer_path,
                                  progress=self.progress_callback,
                                  overwrite=overwrite,
                                  delete_logs=delete_logs,
                                  replace_comms=replace_comms,
                                  run_at_startup=run_at_start)
-            messagebox.showinfo("Success", "Download complete!")
-            # update config
-            self.config.set('general', 'last_download_dir', os.path.dirname(mer_path))
-            self.config.set('general', 'last_download_mer', os.path.basename(mer_path))
-            with open('config.ini', 'w') as configfile:
-                self.config.write(configfile)
+            if not self.cancel_event.is_set():
+                messagebox.showinfo("Success", "Download complete!")
         except Exception as e:
-            messagebox.showerror("Error", "Failed to download MER, {}".format(e))
-        
-        self.progress_bar["value"] = 0
+            self.log.info(f"GUI - Download worker failed, {e}")
+        finally:
+            self.progress_bar["value"] = 0
 
     def set_dark_theme(self):
         """ Switch the current theme to dark,
