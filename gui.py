@@ -113,8 +113,8 @@ class Window(tk.Frame):
                                                    variable=self.discover_var,
                                                    onvalue=True, offvalue=False,
                                                    command=self.on_settings_change)
-        self.canvas = tk.Canvas(self.frame1, width=10, height=10)
-        self.connected = self.canvas.create_oval(0, 0, 10, 10, fill="red")
+        self.canvas = tk.Canvas(self.frame1, width=14, height=14)
+        self.connected = self.canvas.create_oval(2, 2, 12, 12, fill="red", outline="")
 
         # upload frame
         self.frame2 = ttk.LabelFrame(self.main, text="Upload MER")
