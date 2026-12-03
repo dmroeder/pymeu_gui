@@ -499,6 +499,10 @@ class Window(tk.Frame):
         try:
             meu = MEUtility(ip_address, ignore_terminal_valid=True)
             stuff = meu.upload(upload_path, progress=self.progress_callback, overwrite=overwrite)
+            if os.path.isfile(upload_path) and not overwrite:
+                self.log.info("GUI - Upload file already exists on the system")
+                messagebox.showinfo("Information", "Upload file already exists!")
+                return
             if not self.cancel_event.is_set():
                 messagebox.showinfo("Information", "Upload complete")
         except InterruptedError:
@@ -527,6 +531,10 @@ class Window(tk.Frame):
         try:
             meu = MEUtility(ip_address, ignore_terminal_valid=True)
             stuff = meu.upload_all(upload_path, progress=self.progress_callback, overwrite=overwrite)
+            if stuff.status == "Failure":
+                self.log.info(stuff.device.log)
+                messagebox.showerror("Error", "Failed to upload all, see log for more details")
+                return
             if not self.cancel_event.is_set():
                 messagebox.showinfo("Information", "Upload complete")
         except InterruptedError:
